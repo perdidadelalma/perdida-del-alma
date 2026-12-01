@@ -164,6 +164,14 @@ td.esc{font:400 22px var(--mono);text-transform:uppercase;color:var(--rojo)}
 .inscripcion label > span{font:500 11px var(--dato);letter-spacing:.14em;text-transform:uppercase;color:var(--ceniza)}
 .inscripcion input:not([type=checkbox]){all:unset;font:400 26px/1.15 var(--mono);text-transform:uppercase;color:var(--hueso);width:100%;min-width:0}
 .inscripcion input::placeholder{color:var(--junta)}
+.inscripcion .franjas{grid-column:1/-1;border:0;margin:0;padding:14px 16px 12px;background:var(--hormigon);display:flex;flex-wrap:wrap;gap:8px}
+.inscripcion .franjas legend{float:left;width:100%;padding:0 0 6px;font:500 11px var(--dato);letter-spacing:.14em;text-transform:uppercase;color:var(--ceniza)}
+.inscripcion i{font-style:normal;letter-spacing:.06em;text-transform:none;color:var(--junta)}
+.inscripcion .franjas label{all:unset;cursor:pointer}
+.inscripcion .franjas input{position:absolute;opacity:0;pointer-events:none}
+.inscripcion .franjas span{display:block;padding:9px 14px;border:2px solid var(--junta);font:500 13px var(--dato);letter-spacing:.1em;text-transform:uppercase;color:var(--ceniza);transition:all .2s}
+.inscripcion .franjas input:checked+span{background:var(--rojo);border-color:var(--rojo);color:#061113}
+.inscripcion .franjas input:focus-visible+span{outline:2px solid var(--hueso);outline-offset:2px}
 .inscripcion .acepto{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;background:none;border:0;padding:12px 0}
 .inscripcion .acepto span{font:15px/1.5 var(--maquina);letter-spacing:0;text-transform:none;color:#c3d1d3}
 .inscripcion input[type=checkbox]{appearance:none;width:22px;height:22px;border:2px solid var(--ceniza);margin:0;display:grid;place-content:center}
@@ -171,7 +179,7 @@ td.esc{font:400 22px var(--mono);text-transform:uppercase;color:var(--rojo)}
 .inscripcion .aviso{grid-column:1/-1;margin:4px 0;min-height:1.6em;font:500 12px/1.6 var(--dato);letter-spacing:.1em;text-transform:uppercase;color:var(--rojo)}
 .inscripcion .boton{grid-column:1/-1;justify-self:start;border:0}
 .inscripcion .boton:disabled{background:var(--junta);color:var(--ceniza);cursor:default}
-.inscripcion.enviado label,.inscripcion.enviado .boton{display:none}
+.inscripcion.enviado label,.inscripcion.enviado .franjas,.inscripcion.enviado .boton{display:none}
 @media (max-width:560px){.inscripcion label.corto{grid-column:1/-1}}
 /* casting como el reel «Pantallas vacías»: muro de teles que se encienden y apagan detrás; el texto, a la izquierda sobre un degradado */
 .casting.muro{position:relative;overflow:hidden;isolation:isolate;padding:clamp(64px,8vw,110px) clamp(16px,4vw,56px);background:#05090a!important;box-shadow:inset 0 3px 0 var(--rojo)}
@@ -302,9 +310,7 @@ figure.grande figcaption{font:500 10px var(--dato);letter-spacing:.12em;text-tra
 </head>
 <body>
 <div class="lienzo">
-  <nav class="herr" aria-label="Ir a">
-    <a href="../#inicio">Inicio</a><a href="../#escenas">Escenas</a><a href="../#proyecto">El proyecto</a><a href="../#casting" class="rojo">Casting</a><a href="../addons/" class="on">Addons</a>
-  </nav>
+  <nav class="herr" aria-label="Ir a"><a href="../#mundo">Juego 3D</a><a href="../pelicula/">Página</a><a href="../pelicula/#casting" class="rojo">Casting</a><a href="../addons/" class="on" aria-current="page">Addons</a><a href="../vst/">VST</a></nav>
 
   <header class="portada" id="inicio">
     <div>
@@ -318,7 +324,7 @@ figure.grande figcaption{font:500 10px var(--dato);letter-spacing:.12em;text-tra
   </header>
 
   <section class="marco" id="que-es"><span class="nombre">Qué es</span>
-    <div class="cab"><h2>Luz real</h2><span class="mano">Versión 0.2.0 · 27 oct 2026 · Blender 4.2 a 5.0</span></div>
+    <div class="cab"><h2>Luz real</h2><span class="mano">Versión 0.3.0 · 1 dic 2026 · Blender 4.2 a 5.0</span></div>
     <p>PLATÓ mide toda la luz que recibe la cara del actor en la escena de Blender: las luces, el HDRI, el cielo, los objetos que brillan y los rebotes. La separa en clave, relleno, contra, cenital y rebote, y la traduce a focos de un catálogo de marcas reales con buscador. Sale una hoja de plató para imprimir o abrir en la tablet.</p>
     <div class="notas" style="margin-top:28px">
       <div class="posit" style="max-width:360px">Diez poses<small>De pie, brazos abiertos, andando, corriendo, sentada, en el suelo, de rodillas, tumbada… Se coloca con un clic, y sentada se apoya en la silla de la escena.</small></div>
@@ -342,7 +348,7 @@ figure.grande figcaption{font:500 10px var(--dato);letter-spacing:.12em;text-tra
       <div>
         <div class="puerta">
           <a class="boton seguir" href="https://www.instagram.com/perdidadelalma/" target="_blank" rel="noopener">1 · Sígueme en Instagram<small>@perdidadelalma · para descargarlo</small></a>
-          <a class="boton bajar bloqueado" href="plato_blender.zip" download aria-disabled="true" tabindex="-1">2 · Descargar plato_blender.zip<small>Versión 0.2.0 · 2.2 MB</small></a>
+          <a class="boton bajar bloqueado" href="plato_blender.zip" download aria-disabled="true" tabindex="-1">2 · Descargar plato_blender.zip<small>Versión 0.3.0 · 2.2 MB</small></a>
           <span class="aviso">Primero sigue la cuenta: el botón de descarga se desbloquea después.</span>
         </div>
         <p style="margin-top:22px">Para descargarlo, sigue primero <a href="https://www.instagram.com/perdidadelalma/" target="_blank" rel="noopener">@perdidadelalma</a> en Instagram. El zip es todo el addon: no descarga nada más.</p>
@@ -383,7 +389,7 @@ figure.grande figcaption{font:500 10px var(--dato);letter-spacing:.12em;text-tra
     <p>Addon, interfaz e imagen: Toniño, para <i>Pérdida del Alma</i> (<a href="https://www.instagram.com/perdidadelalma/" target="_blank" rel="noopener">@perdidadelalma</a>). Datos de los focos: fichas públicas de cada fabricante, aproximados. El addon es GPL-3.0.</p>
   </section>
 
-  <p class="pie-final">Pérdida del Alma · PLATÓ · Iluminación real 0.2.0 · actualizado 27 oct 2026</p>
+  <p class="pie-final">Pérdida del Alma · PLATÓ · Iluminación real 0.3.0 · actualizado 1 dic 2026</p>
 </div>
 <script>
 /* Para descargar, primero seguir @perdidadelalma en Instagram. La web no puede comprobarlo

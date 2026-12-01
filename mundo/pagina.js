@@ -5,7 +5,7 @@
   var raiz = document.documentElement, hud = $("#hud"), b = $("#bmundo"), falla = false;
   function modo() {
     var h = location.hash.slice(1), ind = h === "indice", mun = h === "mundo" || h.indexOf("ir-") === 0;
-    if (mun && falla) { location.hash = "indice"; return; }
+    if (mun && falla) { location.href = "pelicula/"; return; }
     raiz.className = ind ? "m-indice" : mun && window.MUNDO ? "m-mundo" : "";
     hud.hidden = !(mun && window.MUNDO); $("#indice").inert = !ind; $("#entrada").inert = ind || mun;
     if (window.MUNDO) {
@@ -18,7 +18,7 @@
   addEventListener("hashchange", modo);
   addEventListener("mundo-listo", function () { b.disabled = false; b.textContent = "Entrar en la ciudad"; modo(); });
   b.onclick = $("#amundo").onclick = function () { location.hash = "mundo"; };
-  function sinMundo() { falla = true; b.hidden = true; $("#amundo").hidden = true; $$(".carpeta button").forEach(function (x) { x.hidden = true; }); if (location.hash !== "#indice") location.hash = "indice"; }
+  function sinMundo() { falla = true; b.hidden = true; $("#amundo").hidden = true; $$(".carpeta button").forEach(function (x) { x.hidden = true; }); if (location.hash !== "#indice") location.replace("pelicula/"); }
   var gl = null; try { gl = document.createElement("canvas").getContext("webgl2"); } catch (e) { /* sin 3D */ }
   if (!gl) sinMundo();
   else {
