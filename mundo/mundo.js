@@ -444,8 +444,8 @@ void main(){ vec3 N=normalize(vN), v=normalize(cameraPosition-vW), t=texture2D(u
 }
 /* pose: capturas de movimiento reales pasadas a estos huesos (andares_sacar_de_blender.py). Andar y correr van
    sincronizados por fase y la cadencia sale de los metros recorridos, así los pies no patinan. */
-const AN = await fetch(new URL("individuo/andares.json?3", import.meta.url).href).then(r => r.json()), NH = HS.length;
-for (const k in AN) { AN[k].q = Float32Array.from(AN[k].q); AN[k].h = Float32Array.from(AN[k].h); }
+const AN = await fetch(new URL("individuo/andares.json?5", import.meta.url).href).then(r => r.json()), NH = HS.length;
+delete AN.munecas; for (const k in AN) { AN[k].q = Float32Array.from(AN[k].q); AN[k].h = Float32Array.from(AN[k].h); }
 const PQ = new Float32Array(NH * 4), PH = [0, 0, 0], q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 /* mezcla en PQ/PH el fotograma f (con decimales) del clip con peso w */
 function mezcla(c, f, w, ciclo, yFija) {
@@ -480,7 +480,7 @@ const yo = V(0, 0, 8), vel = V(); let yaw = 0, pitch = .09, dist = 6.4, anda_ = 
 const tec = new Set(); let arrastra = null, ultimoGiro = 0;
 const TE = { KeyW: "ad", ArrowUp: "ad", KeyS: "at", ArrowDown: "at", KeyA: "iz", ArrowLeft: "iz", KeyD: "de", ArrowRight: "de", ShiftLeft: "corre", ShiftRight: "corre" };
 let py = 0, vy = 0, enSuelo = true, quiere = 0, tSuelo = 0, tCae = 9; let prepara = -1, gesto = 0, dobla = 0, vDobla = 0; const G = 20, V0 = 8;
-function despega() { vy = V0; enSuelo = false; tSuelo = 1; prepara = -1; }
+function despega() { sSalto(); vy = V0; enSuelo = false; tSuelo = 1; prepara = -1; }
 function brinca() { if (vivo && !abierto && !salto) quiere = .14; }
 const escribiendo = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
 addEventListener("keydown", e => { if (!vivo || escribiendo() || e.ctrlKey || e.metaKey) return;
@@ -550,8 +550,8 @@ let AC = null, maestro, gB, gD, an, datosAn, sig = 0, pasoB = 0;
 function bip(f) { if (!AC || AC.state !== "running") return; const o = AC.createOscillator(), g = AC.createGain(); o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(.025, AC.currentTime); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + .12); o.connect(g).connect(maestro); o.start(); o.stop(AC.currentTime + .13); }
 function arranca() {
   AC = new (window.AudioContext || window.webkitAudioContext)(); maestro = AC.createGain(); maestro.gain.value = .7; maestro.connect(AC.destination);
-  gD = AC.createGain(); gD.gain.value = .12; const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 190; lp.Q.value = 3; lp.connect(gD).connect(maestro); for (const f of [55, 55.4, 82.4, 110.3]) { const o = AC.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); } const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = .06; lg.gain.value = 90; lfo.connect(lg).connect(lp.frequency); lfo.start();
-  const nb = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1; const ns = AC.createBufferSource(); ns.buffer = nb; ns.loop = true; const nf = AC.createBiquadFilter(); nf.type = "bandpass"; nf.frequency.value = 420; nf.Q.value = .7; const ng = AC.createGain(); ng.gain.value = .05; ns.connect(nf).connect(ng).connect(maestro); ns.start(); arranca.ruido = nb;
+  gD = AC.createGain(); gD.gain.value = .06; const lp = AC.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 190; lp.Q.value = 3; lp.connect(gD).connect(maestro); for (const f of [55, 55.4, 82.4, 110.3]) { const o = AC.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(); } const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = .06; lg.gain.value = 90; lfo.connect(lg).connect(lp.frequency); lfo.start();
+  const nb = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1; const ns = AC.createBufferSource(); ns.buffer = nb; ns.loop = true; const nf = AC.createBiquadFilter(); nf.type = "bandpass"; nf.frequency.value = 420; nf.Q.value = .7; const ng = AC.createGain(); ng.gain.value = .03; ns.connect(nf).connect(ng).connect(maestro); ns.start(); arranca.ruido = nb;
   an = AC.createAnalyser(); an.fftSize = 256; an.smoothingTimeConstant = .72; datosAn = new Uint8Array(an.frequencyBinCount); const entra = AC.createGain(); entra.connect(an); gB = AC.createGain(); gB.gain.value = 0; entra.connect(gB).connect(maestro); arranca.entra = entra; sig = AC.currentTime + .1;
 }
 function ritmo() {
@@ -564,7 +564,26 @@ function ritmo() {
   if (sig < AC.currentTime - 1) sig = AC.currentTime + .1;
   const b = BARRIOS.find(x => x.id === "sonido"), d = Math.hypot(yo.x - b.centro.x, yo.z - b.centro.z); gB.gain.setTargetAtTime(sujeta(1.15 - d / 62, 0, .8), AC.currentTime, .2); an.getByteFrequencyData(datosAn); for (let i = 0; i < 32; i++) ESPECTRO[i] = Math.pow(datosAn[i] / 255, 1.6);
 }
-$("#sonido").onclick = e => { const b = e.currentTarget; if (!AC) arranca(); else AC.state === "running" ? AC.suspend() : AC.resume(); const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on); b.textContent = on ? "Sonido: sí" : "Sonido: no"; if (!on) ESPECTRO.fill(0); };
+/* efectos: impulso y caída, hechos con ruido filtrado y un eco corto de hormigón */
+let FX = null, fxN = 0;
+function efectos() {
+  const n = AC.sampleRate, ir = AC.createBuffer(2, n * 1.1, n); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.4) * (i < 260 ? i / 260 : 1); }
+  const eco = AC.createConvolver(); eco.buffer = ir; const ge = AC.createGain(); ge.gain.value = .28; const sal = AC.createGain(); sal.gain.value = 1.5; eco.connect(ge).connect(maestro); sal.connect(maestro); sal.connect(eco); FX = sal;
+}
+function soplo(t, tipo, f0, f1, q, vol, dur, pan = 0, ataque = .002) {
+  const b = AC.createBufferSource(); b.buffer = arranca.ruido; b.playbackRate.value = .9 + Math.random() * .25; const f = AC.createBiquadFilter(); f.type = tipo; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = AC.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + ataque); g.gain.exponentialRampToValueAtTime(.0001, t + dur); const p = AC.createStereoPanner(); p.pan.value = pan; b.connect(f).connect(g).connect(p).connect(FX); b.start(t, Math.random() * 2); b.stop(t + dur + .02);
+}
+function golpe(t, f0, f1, vol, dur) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * .7); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g).connect(FX); o.start(t); o.stop(t + dur + .02); }
+const suena = () => { if (!AC || AC.state !== "running") return false; if (!FX) efectos(); fxN++; return true; };
+function sSalto() { if (!suena()) return; const t = AC.currentTime + .002; golpe(t, 96, 48, .3, .1); soplo(t, "bandpass", 900, 2300, .9, .2, .07); soplo(t + .02, "bandpass", 380, 1500, .8, .17, .34, 0, .09); }
+function sCae(vy) { if (!suena()) return; const t = AC.currentTime + .002, a = sujeta(-vy / 9, .25, 1.1); golpe(t, 92, 34, .62 * a, .2); soplo(t, "lowpass", 1500, 260, .7, .5 * a, .13); soplo(t + .035, "bandpass", 2400, 1100, .8, .16 * a, .08); if (py < .1) soplo(t + .02, "highpass", 3600, 6000, .5, .1 * a, .26, 0, .02); }
+/* al entrar ya suena (hace falta un clic o una tecla: lo pide el navegador); el botón lo quita y se recuerda */
+let quiereSon = true; try { quiereSon = localStorage.getItem("pda-son") !== "no"; } catch (e) { }
+function pintaSon() { const b = $("#sonido"), on = quiereSon; b.setAttribute("aria-pressed", on); b.textContent = on ? "Sonido: sí" : "Sonido: no"; }
+function ponSon() { pintaSon(); if (quiereSon && vivo && navigator.userActivation?.hasBeenActive !== false) { if (!AC) arranca(); AC.resume?.(); } else if (!quiereSon || !vivo) { AC?.suspend(); ESPECTRO.fill(0); } }
+$("#sonido").onclick = () => { quiereSon = !quiereSon; try { localStorage.setItem("pda-son", quiereSon ? "si" : "no"); } catch (e) { } ponSon(); };
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { if (vivo && quiereSon && AC?.state !== "running") ponSon(); }); pintaSon();
 
 /* ---------- postproceso ---------- */
 let comp = null, bloom;
@@ -591,7 +610,7 @@ function paso_(dt, t) {
     if (quiere > 0 && prepara < 0 && (enSuelo || (tSuelo < .1 && vy <= 0))) { quiere = 0; gesto = vel.length() > 1.5 ? 2 : 1; if (gesto === 1) { prepara = 0; fBrinco = 5; tCae = 9; } else despega(); }
     if (prepara >= 0) { prepara += dt; if (prepara > .09) despega(); }
     if (enSuelo) { if (h < py - PASO) { enSuelo = false; vy = 0; gesto = 0; prepara = -1; } else py += (h - py) * Math.min(1, dt * 14); }
-    else { vy -= G * (vy < 0 ? 1.2 : 1) * dt; py += vy * dt; if (vy <= 0 && py <= h) { py = h; enSuelo = true; tCae = gesto === 1 ? 0 : 9; vDobla = gesto === 1 ? 0 : sujeta(vy, -11, 0) * .28; vy = 0; } }
+    else { vy -= G * (vy < 0 ? 1.2 : 1) * dt; py += vy * dt; if (vy <= 0 && py <= h) { py = h; enSuelo = true; sCae(vy); tCae = gesto === 1 ? 0 : 9; vDobla = gesto === 1 ? 0 : sujeta(vy, -11, 0) * .28; vy = 0; } }
     const r = Math.hypot(yo.x, yo.z); if (r > 108) { yo.x *= 108 / r; yo.z *= 108 / r; } }
   const v = vel.length(); if (v > .4) { const q = Math.atan2(vel.x, vel.z); const dr = Math.atan2(Math.sin(q - rumbo), Math.cos(q - rumbo)); rumbo += sujeta(dr, -9 * dt, 9 * dt); }
   { const ac = v > 1.5 ? .26 : .62, hacia = (x, k) => pBrinco += (x - pBrinco) * Math.min(1, dt * k);
@@ -633,9 +652,9 @@ function bucle() {
   if (document.visibilityState === "visible") { lentos = dt > .026 ? lentos + 1 : Math.max(0, lentos - .5); if (lentos > 70 && dpr > .7) { dpr *= .82; lentos = 0; medir(); if (dpr < 1) RE.uReOn.value = 0; if (dpr < .85 && bloom) bloom.enabled = false; } }
 }
 window.MUNDO = {
-  entra() { vivo = true; if (!corre) { corre = true; reloj.getDelta(); bucle(); } }, para() { libera(); vivo = false; corre = false; tec.clear(); if (AC?.state === "running") $("#sonido").click(); }, reposo() { vivo = false; cierra(); },
+  entra() { vivo = true; ponSon(); if (!corre) { corre = true; reloj.getDelta(); bucle(); } }, para() { libera(); vivo = false; corre = false; tec.clear(); AC?.suspend(); }, reposo() { vivo = false; cierra(); libera(); AC?.suspend(); },
   avanza(seg, camara) { if (camara) [yaw, pitch, dist] = camara; for (let i = 0; i < seg * 60; i++) paso_(1 / 60, U.uT.value += 1 / 60); hud(0); dibuja(); }, brinca, sombraFija, pon(x, z) { yo.set(x, 0, z); vel.set(0, 0, 0); }, anda(k) { k ? tec.add(k) : tec.clear(); },
-  viajar, aPieza, abre: id => { const n = NODOS.find(n => n.datos.id === id); n && abre(n.datos); }, estado: () => ({ py, enSuelo, v: vel.length(), x: yo.x, z: yo.z, yaw, dpr, dibujos: R.info.render.calls, solidos: SOLIDOS.length, cerca: cerca?.datos.id })
+  viajar, aPieza, abre: id => { const n = NODOS.find(n => n.datos.id === id); n && abre(n.datos); }, sonido: () => ({ estado: AC?.state, fx: fxN, quiereSon }), estado: () => ({ py, enSuelo, v: vel.length(), x: yo.x, z: yo.z, yaw, dpr, dibujos: R.info.render.calls, solidos: SOLIDOS.length, cerca: cerca?.datos.id })
 };
 for (const f of ANIMA) f(0, .016, yo); sombraFija(); bucle();
 document.body.classList.add("listo"); dispatchEvent(new Event("mundo-listo"));
