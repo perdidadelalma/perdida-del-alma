@@ -23,6 +23,11 @@ const BARRIOS = D.barrios.map((b, i) => {
   return { ...b, a, dir: V(Math.sin(a), 0, -Math.cos(a)), centro: V(Math.sin(a) * RADIO, 0, -Math.cos(a) * RADIO), col: new THREE.Color(b.color) };
 });
 
+/* ---------- andamos por la parte media-alta de la ciudad: plaza y barrios son plataformas; lo demás cae hasta el fondo ---------- */
+const FONDO = 62;
+const PASARELAS = BARRIOS.map((b, i) => { const c = BARRIOS[(i + 1) % BARRIOS.length], W = (B, lx, lz) => B.centro.clone().addScaledVector(V(Math.cos(B.a), 0, Math.sin(B.a)), lx).addScaledVector(B.dir, -lz); return [W(b, 34, -30), W(c, -34, -30)]; });
+const aSeg = (x, z, a, b) => { const dx = b.x - a.x, dz = b.z - a.z, t = sujeta(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1); return Math.hypot(x - a.x - dx * t, z - a.z - dz * t); };
+function andable(x, z) { if (Math.hypot(x, z) < 44) return true; for (const [a, b] of PASARELAS) if (aSeg(x, z, a, b) < 3.2) return true; for (const b of BARRIOS) { const rx = x - b.centro.x, rz = z - b.centro.z, lx = rx * Math.cos(b.a) + rz * Math.sin(b.a), lz = -(rx * b.dir.x + rz * b.dir.z); if (Math.abs(lx) < 36 && lz > -50 && lz < 40) return true; } return false; }
 /* ---------- motor ---------- */
 const lienzo = $("#lienzo");
 const R = new THREE.WebGLRenderer({ canvas: lienzo, antialias: !tactil, powerPreference: "high-performance" });
@@ -37,7 +42,7 @@ uniform vec3 uNiebla,uAlto; uniform float uDens,uT;
 vec3 cielo(vec3 d){ float h=clamp(d.y*1.25,0.,1.); return mix(uNiebla,uAlto,pow(h,.62)); }
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float ruido(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-vec3 niebla(vec3 c,vec3 wp){ vec3 v=wp-cameraPosition; float l=length(v); float h=exp(-max(wp.y,0.)*.012);
+vec3 niebla(vec3 c,vec3 wp){ vec3 v=wp-cameraPosition; float l=length(v); float h=exp(-clamp(wp.y,-90.,1e4)*.016);
   float f=1.-exp(-l*uDens*(.45+.75*h)); f+=(1.-f)*(1.-exp(-l*.012))*exp(-max(wp.y,0.)*.22)*.32*ruido(wp.xz*.03+vec2(uT*.05,uT*.03)); return mix(c,cielo(v/max(l,.001)),clamp(f,0.,1.)); }
 `;
 const SOMBRA = `
@@ -73,10 +78,9 @@ void main(){
   float sol=max(dot(N,uSol),0.); if(sol>0.) sol*=sombra(vW,N); float amb=.36+.28*N.y+.12*dot(N,normalize(vec3(.6,0.,-.5)));
   c*=amb+sol*1.7*vec3(1.06,1.01,.95); c*=mix(.5,1.,smoothstep(0.,uAo,vW.y));
   vec3 emi=vec3(0.);
-  if(uVent>0.&&A.y<.5){ vec2 g=q/vec2(2.6,3.4); vec2 id=floor(g),f=fract(g); float tipo=h21(floor(vO.xz*.37)+3.);
-    float hueco=step(.2,f.x)*step(f.x,.8)*step(.28,f.y)*step(f.y,.78);
-    if(tipo>.35){ c*=1.-hueco*.55; float e=h21(id+floor(vO.xz)); float on=step(1.-uVent,e)*hueco; float par=step(.04,fract(sin(floor(uT*2.+e*40.))*43.));
-      emi+=on*par*mix(vec3(.78,.88,.86),uTinte,step(.965,e))*(.75+.6*h21(id.yx)); } }
+  if(uVent>0.&&A.y<.5){ vec2 g=q/vec2(.9,1.15); vec2 id=floor(g),f=fract(g); float hueco=step(.3,f.x)*step(f.x,.7)*step(.3,f.y)*step(f.y,.7);
+    float fino=exp(-l*.006); c*=1.-hueco*.5*fino; c*=1.-.12*step(.94,fract(q.y/4.6))*fino;
+    float e=h21(id+floor(vO.xz)); float on=step(1.-uVent,e)*hueco; emi+=on*mix(vec3(.82,.92,.92),uTinte,step(.97,e))*(.6+.6*h21(id.yx)); }
   vec3 o=niebla(c,vW); float lf=1.-exp(-l*uDens*.8); o+=emi*(1.-lf);
   gl_FragColor=vec4(o,1.);
   #include <tonemapping_fragment>
@@ -97,9 +101,9 @@ const MH = hormigon(), MHO = hormigon({ tono: "#3d4b4f", ao: 5 }), MHC = hormigo
 
 /* cajas instanciadas: se acumulan y se vuelcan de una vez */
 class Cajas {
-  constructor() { this.m = []; }
-  pon(x, y, z, sx, sy, sz, ry = 0, rx = 0, rz = 0) { this.m.push(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, "YXZ")), V(sx, sy, sz))); return this; }
-  viga(a, b, g) { const d = b.clone().sub(a), l = d.length(); this.m.push(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(.5), new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d.normalize()), V(g, g, l))); return this; }
+  constructor(dy = 0) { this.m = []; this.dy = dy; }
+  pon(x, y, z, sx, sy, sz, ry = 0, rx = 0, rz = 0) { this.m.push(new THREE.Matrix4().compose(V(x, y + this.dy, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, "YXZ")), V(sx, sy, sz))); return this; }
+  viga(a, b, g) { const d = b.clone().sub(a), l = d.length(); this.m.push(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(.5).setY((a.y + b.y) / 2 + this.dy), new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), d.normalize()), V(g, g, l))); return this; }
   en(padre, mat) { const im = new THREE.InstancedMesh(CUBO, mat, Math.max(1, this.m.length)); this.m.forEach((m, i) => im.setMatrixAt(i, m)); im.count = this.m.length; im.frustumCulled = false; padre.add(im); return im; }
 }
 /* choques: cajas orientadas en planta */
@@ -134,9 +138,11 @@ const RE = { uRe: { value: null }, uReM: { value: new THREE.Matrix4() }, uReOn: 
 }` }));
   m.frustumCulled = false; m.onBeforeRender = () => m.position.copy(cam.position); escena.add(m);
   const suelo = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: { ...U, uRe: RE.uRe, uReM: RE.uReM, uReOn: RE.uReOn, uDirs: { value: BARRIOS.map(b => b.dir) }, uCols: { value: BARRIOS.map(b => b.col) } }, vertexShader: VERT,
+    uniforms: { ...U, uRe: RE.uRe, uReM: RE.uReM, uReOn: RE.uReOn, uDirs: { value: BARRIOS.map(b => b.dir) }, uCols: { value: BARRIOS.map(b => b.col) }, uPas: { value: PASARELAS.map(([a, b]) => new THREE.Vector4(a.x, a.z, b.x, b.z)) } }, vertexShader: VERT,
     fragmentShader: NIEBLA + SOMBRA + `varying vec3 vW,vN,vO; uniform vec3 uYo,uSol; uniform sampler2D uRe; uniform mat4 uReM; uniform float uReOn; uniform vec3 uDirs[${BARRIOS.length}]; uniform vec3 uCols[${BARRIOS.length}];
-void main(){ vec2 p=vW.xz; float l=length(vW-cameraPosition), det=exp(-l*.02);
+uniform vec4 uPas[${PASARELAS.length}];
+bool andable(vec2 p){ if(length(p)<44.) return true; for(int i=0;i<${PASARELAS.length};i++){ vec2 a=uPas[i].xy, b=uPas[i].zw, d=b-a; float t=clamp(dot(p-a,d)/dot(d,d),0.,1.); if(length(p-a-d*t)<3.2) return true; } for(int i=0;i<${BARRIOS.length};i++){ vec2 d=uDirs[i].xz; vec2 r=p-d*${RADIO}.; float lx=dot(r,vec2(-d.y,d.x)), lz=-dot(r,d); if(abs(lx)<36.&&lz>-50.&&lz<40.) return true; } return false; }
+void main(){ vec2 p=vW.xz; if(!andable(p)) discard; float l=length(vW-cameraPosition), det=exp(-l*.02);
   float n=ruido(p*.11)*.5+ruido(p*.9)*.3+ruido(p*5.)*.2;
   /* losas grandes con juntas negras, como en el fotograma de la ciudad */
   float fila=floor(p.y/3.2); vec2 q=vec2(p.x+fila*2.7+h21(vec2(fila,2.))*4.,p.y)/vec2(6.4,3.2); vec2 id=floor(q),f=abs(fract(q)-.5); float tono=h21(id+7.);
@@ -158,13 +164,40 @@ void main(){ vec2 p=vW.xz; float l=length(vW-cameraPosition), det=exp(-l*.02);
   #include <colorspace_fragment>
 }` }));
   suelo.frustumCulled = false; escena.add(suelo); RE.suelo = suelo;
+  const lo = new Cajas(), pi = new Cajas(), pr = new Cajas(), lz_ = new Cajas(), o = new THREE.Group();
+  const borde = (a, b) => { const m = a.clone().add(b).multiplyScalar(.5), d = b.clone().sub(a), l = d.length(), n = V(d.z, 0, -d.x).normalize(); const f = m.clone().addScaledVector(n, 1.2), g2 = m.clone().addScaledVector(n, -1.2);
+    if (andable(f.x, f.z) && andable(g2.x, g2.z)) return; if (andable(f.x, f.z)) n.negate(); const ry = Math.atan2(d.x, d.z), c = m.clone().addScaledVector(n, -.3);
+    pr.pon(c.x, .55, c.z, .55, 1.1, l + .02, ry); lz_.pon(c.x, 1.12, c.z, .14, .05, l + .02, ry); solido(o, c.x, c.z, .3, l / 2 + .05, 99, ry); };
+  /* plaza: losa redonda, núcleo y anillo de pilares */
+  const pl = new THREE.Mesh(new THREE.CylinderGeometry(44, 40, 5, 64), MH); pl.position.y = -2.53; escena.add(pl);
+  pi.pon(0, -FONDO / 2 - 3, 0, 22, FONDO, 22, .785); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; pi.pon(Math.sin(a) * 33, -FONDO / 2 - 3, Math.cos(a) * 33, 4, FONDO, 4, -a); }
+  for (let i = 0; i < 96; i++) { const a0 = i / 96 * Math.PI * 2, a1 = (i + 1) / 96 * Math.PI * 2; borde(V(Math.sin(a0) * 43.6, 0, Math.cos(a0) * 43.6), V(Math.sin(a1) * 43.6, 0, Math.cos(a1) * 43.6)); }
+  /* cada barrio: losa rectangular con su retícula de pilares */
+  for (const b of BARRIOS) { const d = V(Math.cos(b.a), 0, Math.sin(b.a)), W = (lx, lz) => b.centro.clone().addScaledVector(d, lx).addScaledVector(b.dir, -lz), ry = -b.a, cc = W(0, -5);
+    lo.pon(cc.x, -2.53, cc.z, 72, 5, 90, ry); for (const lx of [-28, -9.3, 9.3, 28]) for (const lz of [-42, -24, -6, 12]) { const q = W(lx, lz); if (Math.hypot(q.x, q.z) > 40) pi.pon(q.x, -FONDO / 2 - 3, q.z, 3.6, FONDO, 3.6, ry); }
+    const es = [[-35.7, -49.7], [35.7, -49.7], [35.7, 39.7], [-35.7, 39.7]]; for (let k = 0; k < 4; k++) { const [x0, z0] = es[k], [x1, z1] = es[(k + 1) % 4], n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 3); for (let t = 0; t < n; t++) borde(W(x0 + (x1 - x0) * t / n, z0 + (z1 - z0) * t / n), W(x0 + (x1 - x0) * (t + 1) / n, z0 + (z1 - z0) * (t + 1) / n)); } }
+  /* pasarelas entre barrios: losa con vigas de canto, pilas cada 20 m hasta el fondo y pretil a los dos lados */
+  for (const [a, b] of PASARELAS) { const d = b.clone().sub(a), L = d.length(), ry = Math.atan2(d.x, d.z), m = a.clone().add(b).multiplyScalar(.5), n = V(d.z, 0, -d.x).normalize();
+    lo.pon(m.x, -.8, m.z, 6.6, 1.6, L, ry); for (const o of [-3, 3]) { const q = m.clone().addScaledVector(n, o); lo.pon(q.x, -2.4, q.z, .9, 3.2, L, ry); }
+    const np = Math.round(L / 20); for (let k = 1; k < np; k++) { const q = a.clone().lerp(b, k / np); pi.pon(q.x, -FONDO / 2 - 2, q.z, 2.6, FONDO - 4, 2.6, ry); pi.pon(q.x, -4.6, q.z, 7.2, 1.2, 3, ry); }
+    const nb = Math.ceil(L / 3); for (let k = 0; k < nb; k++) for (const o of [-3.2, 3.2]) { const p0 = a.clone().lerp(b, k / nb).addScaledVector(n, o), p1 = a.clone().lerp(b, (k + 1) / nb).addScaledVector(n, o); borde(p0, p1); } }
+  lo.en(escena, MH); pi.en(escena, hormigon({ tono: "#5d6e72", ao: 30 })); pr.en(escena, MHO); lz_.en(escena, neon("#4fe3f0", .8));
+  /* el fondo, muy abajo, entre la niebla */
+  new Cajas().pon(0, -FONDO - .5, 0, 1400, 1, 1400).en(escena, hormigon({ tono: "#36464a", ao: 1 }));
 }
 
 /* ---------- la ciudad ---------- */
 const VIA = 116;
 {
-  const torres = new Cajas(), piezas = new Cajas(), luces = new Cajas(), base = new THREE.Group();
+  const torres = new Cajas(-FONDO), piezas = new Cajas(-FONDO), luces = new Cajas(-FONDO), base = new THREE.Group();
+  /* arcos gigantes como los de los renders de la escena 4: cruzan las avenidas lejos de la plaza y entre barrios */
+  const ARCOS = [];
+  for (const b of BARRIOS) ARCOS.push({ c: b.dir.clone().multiplyScalar(150), d: V(Math.cos(b.a), 0, Math.sin(b.a)), R: 30, H: 90 });
+  for (let i = 0; i < BARRIOS.length; i++) { const a = BARRIOS[i].a + Math.PI / BARRIOS.length, dir = V(Math.sin(a), 0, -Math.cos(a)); ARCOS.push({ c: dir.multiplyScalar(140), d: V(Math.cos(a), 0, Math.sin(a)), R: 24, H: 70 }); }
+  const PIES = []; for (const A of ARCOS) for (const s of [-1, 1]) PIES.push(A.c.clone().addScaledVector(A.d, s * A.R));
   const libre = (x, z, m) => {
+    for (const p of PIES) if (Math.hypot(x - p.x, z - p.z) < 9 + m) return false;
+    for (const [ox, oz] of [[0, 0], [m + 2, 0], [-m - 2, 0], [0, m + 2], [0, -m - 2], [m + 2, m + 2], [-m - 2, m + 2], [m + 2, -m - 2], [-m - 2, -m - 2]]) if (andable(x + ox, z + oz)) return false;
     const r = Math.hypot(x, z); if (r < 41 + m || Math.abs(r - VIA) < 5 + m || Math.hypot(x, z + RADIO + 62) < 42 + m || (Math.abs(x) < 42 + m && z > -56 - m && z < -30)) return false;
     for (const b of BARRIOS) {
       if (Math.hypot(x - b.centro.x, z - b.centro.z) < 41 + m) return false;
@@ -176,18 +209,34 @@ const VIA = 116;
   const P = 23;
   for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) {
     const x = i * P + (azar() - .5) * 7, z = j * P + (azar() - .5) * 7, r = Math.hypot(x, z);
-    if (r > 225) continue; const an = 10 + azar() * 8, pr = 10 + azar() * 8, m = Math.max(an, pr) / 2;
-    const al = 16 + Math.pow(azar(), 2) * 62 + Math.max(0, r - 90) * .34; const tipo = azar();
+    if (r > 225) continue; const an = 9 + azar() * 7, pr = 9 + azar() * 7, tipo = azar(), ab = tipo > .6 && tipo < .8 ? 1.3 : 1, m = Math.max(an, pr) / 2 * ab;
+    /* rascacielos como los de los renders de la escena 4: muy altos y estrechos, trama fina de ventanas, neón vertical */
+    const al = FONDO + 34 + Math.pow(azar(), 1.4) * 95 + Math.max(0, r - 90) * .55;
     if (!libre(x, z, m)) continue;
-    solido(base, x, z, an / 2 + .6, pr / 2 + .6, al);
-    if (tipo < .34) { torres.pon(x, al / 2, z, an, al, pr); torres.pon(x, al + 2.4, z, an * 1.5, 4.8, pr * 1.5); torres.pon(x, 2, z, an * 1.1, 4, pr * 1.1); }
-    else if (tipo < .62) { torres.pon(x, al / 2, z, an * .8, al, pr * .8); for (let k = 0; k < 5; k++) piezas.pon(x - an / 2 + (k + .5) * an / 5, al * .46, z, .9, al * .92, pr); piezas.pon(x, al * .93, z, an * 1.06, 2, pr * 1.06); }
-    else if (tipo < .82) { const n = 3 + (azar() * 3 | 0); for (let k = 0; k < n; k++) torres.pon(x + (azar() - .5) * 5, al * (k + .5) / n, z + (azar() - .5) * 5, an * (1 - k * .08), al / n - .7, pr * (1 - k * .08)); piezas.pon(x, al / 2, z, 3, al * 1.1, 3); }
-    else { torres.pon(x - an * .3, al / 2, z, an * .3, al, pr); torres.pon(x + an * .3, al * .42, z, an * .3, al * .84, pr); for (let y = 9; y < al * .8; y += 13) piezas.pon(x, y, z, an * .9, 1.6, pr * .5); }
-    if (azar() < .5) { const k = 2 + azar() * 5 | 0; for (let q = 0; q < k; q++) luces.pon(x - an / 2 - .75, al * .3 + azar() * al * .45, z - pr * .3 + q * 1.1, .12, 7 + azar() * 20, .12); }
-    if (azar() < .6) { const q = 3 + azar() * 9; piezas.pon(x + (azar() - .5) * an * .5, al + q / 2, z + (azar() - .5) * pr * .5, .35, q, .35); piezas.pon(x + (azar() - .5) * an * .5, al + 1.2, z + (azar() - .5) * pr * .5, 2.6, 2.4, 2.2); }
+    solido(base, x, z, an / 2 * ab + .6, pr / 2 * ab + .6, al - FONDO);
+    /* tira de luz pegada a una cara de una caja (centro cx,cz, medio ancho hx,hz), de y0 a y1 */
+    const tira = (cx, cz, hx, hz, y0, y1, cara, s = azar() - .5, g = .16) => { const yy = (y0 + y1) / 2, h = y1 - y0; if (h < 1) return;
+      if (cara === 0) luces.pon(cx - hx - .03, yy, cz + s * hz * 1.6, g, h, g); else if (cara === 1) luces.pon(cx + hx + .03, yy, cz + s * hz * 1.6, g, h, g);
+      else if (cara === 2) luces.pon(cx + s * hx * 1.6, yy, cz - hz - .03, g, h, g); else luces.pon(cx + s * hx * 1.6, yy, cz + hz + .03, g, h, g); };
+    const raya = (cx, cz, hx, hz, y, cara) => { const s = (azar() - .5) * 1.2; if (cara < 2) luces.pon(cx + (cara ? hx : -hx) + (cara ? .03 : -.03), y, cz + s * hz, .12, .22, hz * .5); else luces.pon(cx + s * hx, y, cz + (cara === 3 ? hz : -hz) + (cara === 3 ? .03 : -.03), hx * .5, .22, .12); };
+    const neones = (cx, cz, hx, hz, top) => { const n = azar() < .55 ? 1 + (azar() * 2 | 0) : 0; for (let k = 0; k < n; k++) { const y0 = top * (.02 + azar() * .3); tira(cx, cz, hx, hz, y0, top * (.75 + azar() * .22), azar() * 4 | 0); }
+      if (azar() < .35) { const c = azar() * 4 | 0, y = top * (.55 + azar() * .3); for (let k = 0; k < 3; k++) raya(cx, cz, hx, hz, y + k * 1.6, c); } };
+    if (tipo < .4) { /* torre esbelta con remate */
+      torres.pon(x, al / 2, z, an, al, pr); torres.pon(x, al + 1.5, z, an * .82, 3, pr * .82); piezas.pon(x, 1.5, z, an + .6, 3, pr + .6); neones(x, z, an / 2, pr / 2, al); }
+    else if (tipo < .6) { /* rascacielos escalonado */
+      const h1 = al * .58, h2 = al * .26, h3 = al * .16; torres.pon(x, h1 / 2, z, an, h1, pr); torres.pon(x, h1 + h2 / 2, z, an * .76, h2, pr * .76); torres.pon(x, h1 + h2 + h3 / 2, z, an * .52, h3, pr * .52);
+      piezas.pon(x, al + 5, z, .5, 10, .5); neones(x, z, an / 2, pr / 2, h1); if (azar() < .5) tira(x, z, an * .38, pr * .38, h1, h1 + h2 - .5, azar() * 4 | 0); }
+    else if (tipo < .8) { /* torre con aletas curvas que bajan hasta el suelo */
+      const hx = an * .36, hz = pr * .36; torres.pon(x, al / 2, z, hx * 2, al, hz * 2); torres.pon(x, al + 1.2, z, hx * 2.2, 2.4, hz * 2.2); const n = 5, ya = al * .5;
+      for (const sx of [-1, 1]) for (let k = 0; k < n; k++) { const zf = z + (k / (n - 1) - .5) * hz * 1.7; let ant = V(x + sx * an * .62, 0, zf);
+        for (let t = 1; t <= 6; t++) { const u = t / 6, p = V(x + sx * (hx + .45 + (an * .62 - hx - .45) * Math.pow(1 - u, 2)), ya * u, zf); piezas.viga(ant, p, .9); ant = p; }
+        piezas.pon(x + sx * (hx + .45), ya + (al * .86 - ya) / 2, zf, .9, al * .86 - ya, .9); if (k < n - 1 && azar() < .5) luces.pon(x + sx * (hx + .06), al * .45, zf + hz * .21, .12, al * .7, .12); } }
+    else { /* dos torres unidas por pasarelas que apoyan en las dos */
+      torres.pon(x - an * .3, al / 2, z, an * .36, al, pr); torres.pon(x + an * .3, al * .8 / 2, z, an * .36, al * .8, pr);
+      for (let y = 14; y < al * .72; y += 17) piezas.pon(x, y, z, an * .9, 1.6, pr * .5); neones(x - an * .3, z, an * .18, pr / 2, al); }
+    if (azar() < .35) { const q = 4 + azar() * 10; piezas.pon(x + (azar() - .5) * an * .3, al + q / 2, z + (azar() - .5) * pr * .3, .35, q, .35); }
   }
-  torres.en(escena, hormigon({ tono: "#6b7c81", ventanas: .07 })); piezas.en(escena, MH); luces.en(escena, neon("#4fe3f0", 1.7));
+  torres.en(escena, hormigon({ tono: "#6f8488", ventanas: .05 })); piezas.en(escena, hormigon({ tono: "#8a9b9e", ao: 6 })); luces.en(escena, neon("#c9f5f7", 2));
 
   /* puentes de celosía cruzando las avenidas */
   const pu = new Cajas();
@@ -196,17 +245,25 @@ const VIA = 116;
     for (const o of [-2.4, 2.4]) { pu.viga(p(-largo, y, o), p(largo, y, o), 1.1).viga(p(-largo, y + h, o), p(largo, y + h, o), 1.3);
       const t = h * 1.05; for (let s = -largo; s < largo - t / 2; s += t) { pu.viga(p(s, y, o), p(s + t, y + h, o), .6).viga(p(s + t, y, o), p(s, y + h, o), .6).viga(p(s, y, o), p(s, y + h, o), .7); } }
     pu.m.push(new THREE.Matrix4().compose(c.clone().setY(y - .9), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -ang), V(largo * 2, .7, 6.4)));
+    const pilas = largo > 60 ? [-largo, -largo / 2, largo / 2, largo] : [-largo, largo], hp = y - 1.25, op = new THREE.Group();
+    for (const s of pilas) { const q = p(s, 0, 0); pu.pon(q.x, (hp - FONDO) / 2, q.z, 3.2, hp + FONDO, 7.4, -ang).pon(q.x, hp - .6, q.z, 4.4, 1.2, 8, -ang).pon(q.x, .6 - FONDO, q.z, 5, 1.2, 9, -ang); solido(op, q.x, q.z, 2, 4, hp, -ang); }
   };
   for (const b of BARRIOS) if (b !== BARRIOS[0]) { puente(b.dir.clone().multiplyScalar(43), b.a, 46, 24, 7); puente(b.dir.clone().multiplyScalar(134), b.a + .12, 80, 46, 10); }
   puente(V(-60, 0, -196), .5, 80, 62, 9);
   /* viaducto curvo que rodea la ciudad (los puentes blandos de la escena Poder) */
-  const vi = new Cajas(), vl = new Cajas(); let ant = null;
+  const vi = new Cajas(), vl = new Cajas(); let ant = null, antF = true;
   for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2, y = 21 + Math.sin(a * 3) * 4, q = V(Math.sin(a) * VIA, y, -Math.cos(a) * VIA); const fuera = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < .36;
-    if (ant && !fuera) { const m = ant.clone().add(q).multiplyScalar(.5), rum = Math.atan2(q.x - ant.x, q.z - ant.z), lg = ant.distanceTo(q) * 1.03, inc = -Math.asin((q.y - ant.y) / ant.distanceTo(q)); vi.pon(m.x, m.y, m.z, 8, 1.5, lg, rum, inc); const ex = V(Math.cos(rum), 0, -Math.sin(rum)); for (const o of [-3.8, 3.8]) vi.pon(m.x + ex.x * o, m.y + 1.3, m.z + ex.z * o, .5, 1.4, lg, rum, inc); vl.pon(m.x + ex.x * 4.03, m.y - .1, m.z + ex.z * 4.03, .06, .16, lg, rum, inc); vl.pon(m.x - ex.x * 4.03, m.y - .1, m.z - ex.z * 4.03, .06, .16, lg, rum, inc);
-      if (i % 6 === 0) { for (let k = 0; k < 7; k++) { const h = k / 6; const an = 2.2 + Math.pow(h, 3) * 6; vi.pon(q.x, (q.y - 1) * (h * .86 + .07), q.z, an, (q.y - 1) / 6.5, 2.4 + h, rum); } const o = new THREE.Group(); solido(o, q.x, q.z, 1.6, 1.6, 30, rum); } }
-    ant = q; }
+    if (ant && !fuera && !antF) { const m = ant.clone().add(q).multiplyScalar(.5), rum = Math.atan2(q.x - ant.x, q.z - ant.z), lg = ant.distanceTo(q) * 1.03, inc = -Math.asin((q.y - ant.y) / ant.distanceTo(q)); vi.pon(m.x, m.y, m.z, 8, 1.5, lg, rum, inc); const ex = V(Math.cos(rum), 0, -Math.sin(rum)); for (const o of [-3.8, 3.8]) vi.pon(m.x + ex.x * o, m.y + 1.3, m.z + ex.z * o, .5, 1.4, lg, rum, inc); vl.pon(m.x + ex.x * 4.03, m.y - .1, m.z + ex.z * 4.03, .06, .16, lg, rum, inc); vl.pon(m.x - ex.x * 4.03, m.y - .1, m.z - ex.z * 4.03, .06, .16, lg, rum, inc);
+      if (i % 6 === 0) { for (let k = 0; k < 7; k++) { const h = k / 6; const an = 2.2 + Math.pow(h, 3) * 6; vi.pon(q.x, (q.y - 1) * (h * .86 + .07), q.z, an, (q.y - 1) / 6.5, 2.4 + h, rum); } if (!andable(q.x, q.z)) vi.pon(q.x, -FONDO / 2, q.z, 2.2, FONDO, 2.4, rum); const o = new THREE.Group(); solido(o, q.x, q.z, 1.6, 1.6, 30, rum); } }
+    ant = q; antF = fuera; }
   vi.en(escena, hormigon({ tono: "#74858a", ao: 8 })); vl.en(escena, neon("#4fe3f0", 1.2));
   pu.en(escena, hormigon({ tono: "#56666b", ao: 4 }));
+  /* los arcos: dos vigas curvas que bajan hasta sus zapatas, con una línea de luz por encima */
+  const ar = new Cajas(), al_ = new Cajas(), oa = new THREE.Group();
+  for (const A of ARCOS) { const n = A.d.clone().cross(V(0, 1, 0)).normalize(), pt = (t, k = 0, o = 0) => A.c.clone().addScaledVector(A.d, Math.cos(t) * (A.R + k)).addScaledVector(n, o).setY(Math.sin(t) * (A.H + k)), N = 28;
+    for (let i = 0; i < N; i++) { const t0 = i / N * Math.PI, t1 = (i + 1) / N * Math.PI; for (const o of [-1.7, 1.7]) ar.viga(pt(t0, 0, o), pt(t1, 0, o), 3.4); al_.viga(pt(t0, 1.85), pt(t1, 1.85), .2); }
+    for (const s of [-1, 1]) { const p = A.c.clone().addScaledVector(A.d, s * A.R); ar.pon(p.x, -FONDO / 2, p.z, 5.4, FONDO, 6.8, -Math.atan2(A.d.z, A.d.x)).pon(p.x, -FONDO + 2, p.z, 9, 4, 11, -Math.atan2(A.d.z, A.d.x)); solido(oa, p.x, p.z, 3.6, 4.6, 70, -Math.atan2(A.d.z, A.d.x)); } }
+  ar.en(escena, hormigon({ tono: "#a9bcbe", ao: 6 })); al_.en(escena, neon("#d8fbfc", 3));
 }
 
 /* ---------- la plaza: bloques para saltar y la luna cian ---------- */
@@ -227,7 +284,7 @@ const VIA = 116;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }` })); lu.position.set(74, 96, -205); lu.lookAt(0, 0, 0); escena.add(lu);
-  const fl = new THREE.Group(); fl.position.set(72, 94, -198); escena.add(fl); new Cajas().pon(0, 3, 0, 15, 2.2, 5).pon(0, -1, 0, 8, 6, 4).pon(-5.4, -.4, 0, 2.4, 4.6, 3).pon(5.4, -.4, 0, 2.4, 4.6, 3).pon(0, -5.4, 0, 4, 2.4, 3).pon(-9, 6.5, 0, 2.4, 1, 2, 0, 0, .4).pon(10, -4, 0, 1.8, 1.2, 1.6, 0, 0, -.3).en(fl, hormigon({ tono: "#1f6f78", ao: .1 })); ANIMA_.push(t => { fl.position.y = 94 + Math.sin(t * .4) * 1.2; fl.rotation.z = Math.sin(t * .23) * .05; });
+  /* (las losas que flotaban delante de la luna, quitadas: nada sin apoyo) */
 }
 
 /* ---------- rótulos, pantallas y nodos ---------- */
@@ -311,7 +368,7 @@ void main(){ vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N; vec3 t=texture2D(uM
   #include <colorspace_fragment>
 }` });
   const cara = new THREE.Mesh(ge, mc); cara.position.set(2.6 * K, 8.7 * K, -38 - 90 * K); g.add(cara); solido(g, 0, -38 - 63 * K, 30, 27 * K, 42);
-  new Cajas().pon(0, .2, -40, 66, .4, 10).en(g, MH);
+  new Cajas().pon(0, .2, -40, 66, .4, 10).en(g, MH); new Cajas().pon(0, -FONDO / 2, -38 - 63 * K, 62, FONDO + .2, 56 * K + 14).pon(0, -.3, -38 - 63 * K, 64, .6, 56 * K + 16).en(g, hormigon({ tono: "#5d6e72", ao: 30 }));
   const hc = new THREE.Group(); g.add(hc); const tapa = new THREE.Mesh(CUBO, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); tapa.userData.sinSombra = true; tapa.scale.set(54, 40, 20); tapa.position.set(0, 20, -50); hc.add(tapa); nodo(g, hc, pieza("la-pelicula"), 0, -6, 13);
   CIMA.grupo = g; CIMA.y = (57.15 + 8.7) * K; CIMA.z = -38 - 6.5 * K;
 }
@@ -359,17 +416,23 @@ let ESPECTRO = new Float32Array(32);
   for (const s of [-1, 1]) { const k = new THREE.Group(); k.position.set(s * 29, 0, -2); k.rotation.y = -s * .75; g.add(k); new Cajas().pon(0, 11, 0, 10, 22, 8).pon(0, .4, 0, 12, .8, 10).en(k, MHO); solido(g, s * 29, -2, 5.6, 4.6, 22, -s * .75);
     [[4.6, 3.6], [12.4, 3.6], [18.6, 1.7]].forEach(([y, r], i) => { const aro = new THREE.Mesh(new THREE.TorusGeometry(r, .22, 8, 40), neon(b.color, 1.1)); aro.position.set(0, y, 4.1); k.add(aro); const co = new THREE.Mesh(new THREE.CylinderGeometry(r * .95, r * .3, 1.6, 36, 1, true).rotateX(Math.PI / 2), hormigon({ tono: "#2a3437", ao: 1 })); co.material.side = THREE.DoubleSide; co.position.set(0, y, 3.5); k.add(co); const cu = new THREE.Mesh(new THREE.SphereGeometry(r * .36, 20, 14), MH); cu.position.set(0, y, 3); k.add(cu); ANIMA.push(() => { const e = ESPECTRO[i * 3 + 1] || 0; cu.position.z = 3 + e * 1.1; aro.material.uniforms.uF.value = .8 + e * 2.2; }); }); }
   lista.forEach((p, i) => { const n = lista.length, a = n > 1 ? (i / (n - 1) - .5) * 1.3 : 0; monolito(g, Math.sin(a) * 22, 12 - Math.cos(a) * 20, -a, p, { color: b.color, img: p.img, gris: 0, sub: p.pre, an: 8.4, al: 5.6, y: 5.1 }); });
-  /* cables en el suelo hasta el centro */
-  const cb = new Cajas(); for (let i = 0; i < 5; i++) { let q = V(-22 + i * 11, .08, -18); for (let k = 0; k < 14; k++) { const r = q.clone().add(V((azar() - .5) * 3 - q.x * .06, 0, 3.4)); cb.viga(q, r, .2); q = r; } } cb.en(g, hormigon({ tono: "#171f21", ao: .1 }));
+  /* mesa de mezclas: de ella salen los cables a las columnas y a los altavoces */
+  const me = new Cajas(); me.pon(0, .55, 8, 6.4, 1.1, 2.8).pon(0, 1.25, 7.6, 6.4, .5, 1.6, 0, -.35).pon(0, .05, 8, 7.2, .1, 3.6); me.en(g, MHO); solido(g, 0, 8, 3.4, 1.6, 1.6);
+  const bo = new Cajas(); for (let i = 0; i < 12; i++) bo.pon(-2.75 + i * .5, 1.52, 7.5, .14, .06, .7, 0, -.35); bo.en(g, neon(b.color, 1.4));
+  const cb = new Cajas(), cj = new Cajas(), cable = (...ps) => { for (let i = 0; i < ps.length - 1; i++) tramo(ps[i], ps[i + 1]); }, tramo = (a, z) => { const n = Math.max(4, a.distanceTo(z) / 2.2 | 0), d = z.clone().sub(a), nn = V(-d.z, 0, d.x).normalize(), f = azar() * 6; let ant = a;
+    for (let k = 1; k <= n; k++) { const t = k / n, r = a.clone().lerp(z, t).addScaledVector(nn, Math.sin(t * Math.PI * 2 + f) * Math.sin(t * Math.PI) * .9); cb.viga(ant, r, .2); ant = r; } };
+  for (const x of [-12, -4, 4, 12]) { const fz = -24 + Math.abs(x) * .4 + .7; const sx = Math.sign(x); cable(V(x * .2, .1, 6.5), V(sx * (6.2 + Math.abs(x) * .12), .1, -2), V(sx * (6.2 + Math.abs(x) * .12), .1, -11), V(x, .1, fz)); cj.pon(x, .3, fz - .1, .9, .6, .5); }
+  for (const sx of [-1, 1]) cable(V(sx * 3.1, .1, 8), V(sx * 24.5, .1, -.5));
+  cb.en(g, hormigon({ tono: "#171f21", ao: .1 })); cj.en(g, MHO);
 }
 /* --- CASTING: el muro de teles del reel «Pantallas vacías», buscando rostros --- */
 {
   const g = grupos.casting, b = BARRIOS.find(x => x.id === "casting"), p = pieza("casting");
   new Cajas().pon(0, .12, -6, 62, .24, 60).en(g, MH); solido(g, 0, -6, 31, 30, .24);
   const marco = new Cajas(), vid = new Cajas(), luz = new Cajas(); let n = 0;
-  for (let j = 0; j < 4; j++) for (let i = -4; i <= 4; i++) { if (Math.abs(i) < 2 && (j === 1 || j === 2)) continue; const x = i * 5.5, y = 2.6 + j * 3.9, z = -20 + Math.abs(i) * Math.abs(i) * .34, ry = -i * .12; marco.pon(x, y, z - .5, 5.1, 3.5, 1, ry); vid.pon(x + Math.sin(ry) * .03, y, z + .01, 4.6, 3, .06, ry); n++; }
-  marco.pon(0, 8.4, -21.6, 52, 17.4, 1).pon(0, 17.8, -20.6, 56, 1.8, 5).pon(-25, 9, -15.5, 3, 18, 4).pon(25, 9, -15.5, 3, 18, 4); marco.en(g, MHO); solido(g, 0, -21, 27, 2.4, 18);
-  for (const x of [-25, 25]) luz.pon(x, 9, -13.46, .12, 14, .06); luz.pon(0, 16.6, -18, 52, .08, .08); luz.en(g, neon(b.color, 1.2));
+  for (let j = 0; j < 4; j++) for (let i = -4; i <= 4; i++) { if (Math.abs(i) < 2 && (j === 1 || j === 2)) continue; const x = i * 5.5, y = 2.6 + j * 3.9, z = -20 + Math.abs(i) * Math.abs(i) * .34, ry = -i * .12; marco.pon(x, y, z - .5, 5.1, 3.5, 1, ry); if (j === 0) { marco.pon(x + Math.sin(ry) * -1.3, 8.1, z - 1.3 * Math.cos(ry), 5.1, 16.2, 1.8, ry); marco.pon(x, .4, z - .6, 5.6, .8, 2.6, ry); } vid.pon(x + Math.sin(ry) * .03, y, z + .01, 4.6, 3, .06, ry); n++; }
+  marco.pon(0, 8.4, -21.6, 52, 17.4, 1).pon(0, 17.8, -18.6, 56, 1.8, 9.2).pon(-25, 9, -15.5, 3, 18, 4).pon(25, 9, -15.5, 3, 18, 4); marco.en(g, MHO); solido(g, 0, -21, 27, 2.4, 18);
+  for (const x of [-25, 25]) luz.pon(x, 9, -13.46, .12, 14, .06); luz.pon(0, 16.88, -14.1, 46, .08, .08); luz.en(g, neon(b.color, 1.2));
   vid.en(g, new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: NIEBLA + `varying vec3 vW,vN,vO; varying vec2 vUv;
 void main(){ float s=h21(floor(vO.xz*3.)+floor(vO.y*3.)), paso=floor(uT*(.35+s*.5)+s*40.), on=step(.42,h21(vec2(paso,s*91.))); float t=uT+s*30.; vec2 p=vUv;
   float nieve=h21(floor(p*vec2(96.,64.))+floor(t*24.)); float barra=smoothstep(.12,0.,abs(fract(p.y+t*(.1+s*.2))-.5));
@@ -391,13 +454,19 @@ void main(){ float s=h21(floor(vO.xz*3.)+floor(vO.y*3.)), paso=floor(uT*(.35+s*.
     const tex = textura(640, 440, (c, w, h) => { c.fillStyle = "#dbe6e7"; c.fillRect(0, 0, w, h); c.fillStyle = "#ff4a3d"; c.fillRect(0, 0, w, 14); c.fillStyle = "#0a1112"; c.font = "92px PerdidaBloque, Anton, Impact"; c.fillText(x.toUpperCase(), 36, 138, w - 72); c.font = "500 37px 'IBM Plex Mono', monospace"; let li = "", yy = 220; for (const q of y.split(" ")) { if (c.measureText(li + q).width > w - 72) { c.fillText(li, 36, yy); yy += 50; li = ""; } li += q + " "; } c.fillText(li, 36, yy); });
     const m = materialTexto(tex, .62); m.transparent = false; m.depthWrite = true; const h = new THREE.Mesh(new THREE.PlaneGeometry(5, 3.44), m); h.position.set(0, 2.3, -.02); r.add(h); });
 }
-/* ---------- el título, colgado de un puente sobre la plaza ---------- */
+/* ---------- el título, apretado entre dos vigas de un pórtico en la plaza; la tilde, tallada en la viga de arriba ---------- */
 {
-  const f = document.createElement("canvas"); const W = 300, H = 60; f.width = W; f.height = H; const g = f.getContext("2d"); g.fillStyle = "#fff"; g.font = "44px PerdidaBloque, Anton, Impact"; g.textBaseline = "middle"; g.textAlign = "center"; g.fillText("PÉRDIDA DEL ALMA", W / 2, H / 2 + 3, W - 6);
-  const d = g.getImageData(0, 0, W, H).data, c = new Cajas(), cy = new Cajas(), q = .155;
-  for (let y = 0; y < H; y++) { let x0 = -1; for (let x = 0; x <= W; x++) { const on = x < W && d[(y * W + x) * 4 + 3] > 128; if (on && x0 < 0) x0 = x; if (!on && x0 >= 0) { const w = (x - x0) * q; c.pon(((x0 + x) / 2 - W / 2) * q, (H / 2 - y) * q, 0, w, q * 1.02, 1.5); if (y % 4 === 0) cy.pon(((x0 + x) / 2 - W / 2) * q, (H / 2 - y) * q, .76, w, q * .5, .04); x0 = -1; } } }
-  const k = new THREE.Group(); k.position.set(0, 23, -44); escena.add(k); c.en(k, hormigon({ tono: "#b9c6c7", ao: 1 })); cy.en(k, neon("#4fe3f0", 1.35));
-  const p = new Cajas().pon(0, 30.1, -44.4, 78, 2.4, 4).pon(-35, 16, -44.4, 4.4, 32, 4.4).pon(35, 16, -44.4, 4.4, 32, 4.4).pon(-35, 33.6, -44.4, 8, 2, 8).pon(35, 33.6, -44.4, 8, 2, 8); for (let x = -20; x <= 20; x += 8) p.pon(x, 28, -44.4, .22, 3, .22); p.en(escena, MHO); const o = new THREE.Group(); solido(o, -35, -44.4, 2.5, 2.5, 34); solido(o, 35, -44.4, 2.5, 2.5, 34);
+  await document.fonts.load("58px Anton").catch(() => {});
+  const W = 400, H = 86, q = .155, pinta = t => { const f = document.createElement("canvas"); f.width = W; f.height = H; const g = f.getContext("2d"); g.fillStyle = "#fff"; g.font = "58px Anton, Impact, sans-serif"; g.textBaseline = "middle"; g.textAlign = "center"; g.fillText(t, W / 2, H / 2 + 9, W - 6); return g.getImageData(0, 0, W, H).data; };
+  const sin = pinta("PERDIDA DEL ALMA"), con = pinta("PÉRDIDA DEL ALMA"), c = new Cajas(), cy = new Cajas(), ti = new Cajas(); let arriba = H, abajo = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (sin[(y * W + x) * 4 + 3] > 128) { arriba = Math.min(arriba, y); abajo = y; }
+  const filas = (d, fn) => { for (let y = 0; y < H; y++) { let x0 = -1; for (let x = 0; x <= W; x++) { const on = x < W && fn(y * W + x); if (on && x0 < 0) x0 = x; if (!on && x0 >= 0) { d(y, x0, x); x0 = -1; } } } };
+  filas((y, x0, x) => { const w = (x - x0) * q, px = ((x0 + x) / 2 - W / 2) * q, py = (H / 2 - y) * q; c.pon(px, py, 0, w, q * 1.02, 1.5); if (y % 4 === 0) cy.pon(px, py, .76, w, q * .5, .04); }, i => sin[i * 4 + 3] > 128);
+  filas((y, x0, x) => { if (y < arriba) ti.pon(((x0 + x) / 2 - W / 2) * q, (H / 2 - y) * q, 2.02, (x - x0) * q, q * 1.02, .06); }, i => con[i * 4 + 3] > 128 && sin[i * 4 + 3] <= 128);
+  const ya = 28.9, ky = ya - ((H / 2 - arriba) * q + q / 2), yb = ky + (H / 2 - abajo) * q - q / 2;
+  const k = new THREE.Group(); k.position.set(0, ky, -44.4); escena.add(k); c.en(k, hormigon({ tono: "#b9c6c7", ao: 1 })); cy.en(k, neon("#4fe3f0", 1.35)); ti.en(k, hormigon({ tono: "#0b1214", ao: .1 }));
+  const p = new Cajas().pon(0, ya + 1.2, -44.4, 78, 2.4, 4).pon(0, yb - 1.2, -44.4, 72, 2.4, 4).pon(-35, 16, -44.4, 4.4, 32, 4.4).pon(35, 16, -44.4, 4.4, 32, 4.4).pon(-35, 33.6, -44.4, 8, 2, 8).pon(35, 33.6, -44.4, 8, 2, 8);
+  p.en(escena, MHO); const o = new THREE.Group(); solido(o, -35, -44.4, 2.5, 2.5, 34); solido(o, 35, -44.4, 2.5, 2.5, 34);
 }
 
 /* ---------- ceniza en el aire ---------- */
